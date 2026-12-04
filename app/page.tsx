@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { Anchor, Button, H1, Paragraph, SizableText, XStack, YStack } from '@hanzo/ui';
 
 import { Resume } from '@/components/resume';
@@ -79,7 +78,7 @@ export default function Marketing() {
       </Paragraph>
 
       <XStack mt="$6" flexWrap="wrap" items="center" gap="$3">
-        <Button variant="primary" size="lg" minH={44} render={<Link href="/app" />}>
+        <Button variant="primary" size="lg" minH={44} render={<a href="/app/" />}>
           Open Tabs
         </Button>
         <Button variant="outline" size="lg" minH={44} render={<a href="https://github.com/hanzoai/tabs" />}>

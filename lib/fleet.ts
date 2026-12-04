@@ -190,9 +190,9 @@ export function useFleet(token: string | null, origin: string = API): Fleet {
   );
 
   const launch = useCallback(
-    async (kind: Class) => {
+    async (kind: Class, opts?: { image?: string }) => {
       if (!token) throw new Error('signed out');
-      const box = await createSandbox(token, kind, origin);
+      const box = await createSandbox(token, kind, origin, opts?.image);
       await read(token);
       return machineName(box);
     },

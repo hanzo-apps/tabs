@@ -1,3 +1,5 @@
+import { describe, it } from 'node:test';
+import { expect } from '@playwright/test';
 import {
   MAX_RATIO,
   MIN_RATIO,
@@ -14,7 +16,7 @@ import {
   stableOrder,
   stackFor,
   type Tile,
-} from '@/lib/tiles';
+} from '../lib/tiles.ts';
 
 /**
  * The layout is a tree so that closing a pane has an exact answer.

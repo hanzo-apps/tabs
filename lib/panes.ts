@@ -266,6 +266,10 @@ export const DOT: Record<string, `var(--${string})` | `#${string}`> = {
  */
 export const READY = ['hanzo-term', 'hanzo-screen'];
 
+/** The canonical terminal font stack, led by Zen Mono from `@hanzo/font`. */
+export const TERM_FONT =
+  "'Zen Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace";
+
 /** How long a pane waits to hear from what it framed before offering the way
  *  out. Long enough that a rescue never flashes over a terminal that is merely
  *  still connecting, which would be its own defect. */

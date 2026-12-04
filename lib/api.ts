@@ -51,12 +51,16 @@ export interface Session {
  * sentence would break the first time the sentence is reworded.
  */
 export class Refusal extends Error {
+  readonly status: number;
+  readonly code: string;
   constructor(
-    readonly status: number,
-    readonly code: string,
+    status: number,
+    code: string,
     message: string,
   ) {
     super(message);
+    this.status = status;
+    this.code = code;
     this.name = 'Refusal';
   }
 }
@@ -170,6 +174,7 @@ export const createSandbox = async (
   token: string,
   kind: Class = 'dev',
   origin = API,
+  image?: string,
 ): Promise<SandboxMachine> => {
   const taken = new Set((await sandboxes(token, origin)).map(machineName));
   // Every machine carries its number, the first one included: `cloud` beside
@@ -178,10 +183,11 @@ export const createSandbox = async (
   const stem = STEM[kind];
   let project = `${stem}-1`;
   for (let n = 2; taken.has(project); n++) project = `${stem}-${n}`;
+  const customImage = image?.trim() || undefined;
   let res = await fetch(`${origin}/v1/sandboxes`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ class: kind, project }),
+    body: JSON.stringify({ class: kind, project, ...(customImage ? { image: customImage } : {}) }),
     cache: 'no-store',
   });
   // If persistent project disk was rejected with 402 (payment required / unfunded),
@@ -191,7 +197,7 @@ export const createSandbox = async (
     const scratchRes = await fetch(`${origin}/v1/sandboxes`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ class: kind }),
+      body: JSON.stringify({ class: kind, ...(customImage ? { image: customImage } : {}) }),
       cache: 'no-store',
     });
     if (scratchRes.ok) {

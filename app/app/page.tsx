@@ -15,7 +15,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { Anchor, Button, Fill, H1, Paragraph, Screen, SizableText, YStack } from '@hanzo/ui';
 
 import { AMBER } from '@/lib/panes';
@@ -95,7 +94,7 @@ export default function App() {
         {/* The way back off a sign-in wall is the one link that must be easy to hit,
             so it reaches 44px like the button above it. Its text alone is 15 tall. */}
         <Anchor
-          render={<Link href="/" />}
+          href="/"
           size="$1"
           mt="$4"
           minH={44}
@@ -124,7 +123,7 @@ export default function App() {
             // and a workspace is measured in rows you can read.
             start={
               <Anchor
-                render={<Link href="/" />}
+                href="/"
                 size="$1"
                 shrink={0}
                 fontFamily="$mono"

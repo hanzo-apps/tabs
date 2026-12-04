@@ -11,8 +11,8 @@
  * A tab is STREAMED when a pane holds a live shell or screen. A page, an empty
  * pane, a machine that is starting or gone holds no stream and counts for nothing.
  */
-import { API } from './api';
-import type { Binding } from './panes';
+import { API } from './api.ts';
+import type { Binding } from './panes.ts';
 
 /** Where a person goes to change plan. */
 export const UPGRADE = 'https://hanzo.ai/pricing';

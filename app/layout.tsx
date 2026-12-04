@@ -5,7 +5,9 @@ import { colors } from '@hanzo/ui/core';
 // rules. Imported here because the server renders @hanzo/ui's node entry, which
 // carries no CSS, so only a root import puts the sheet in the export.
 import '@hanzo/ui/styles.css';
-// The Zen faces. The sheet above names the family; the files ship in @hanzo/design.
+// The Zen faces. The sheet above names the family; the files ship in @hanzo/font
+// and @hanzo/design.
+import '@hanzo/font/zen.css';
 import '@hanzo/design/tokens/fonts.css';
 import './globals.css';
 

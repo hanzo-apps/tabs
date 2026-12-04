@@ -1,28 +1,31 @@
-minimumReleaseAgeExclude:
-  - '@hanzo/ui@8.29.3'
+minimumReleaseAge: 0
+blockExoticSubdeps: false
 
 catalog:
-  '@hanzo/design': '0.5.24'
+  '@hanzo/design': 'https://github.com/hanzoai/design/releases/download/v0.5.41/hanzo-design-0.5.41.tgz'
+  '@hanzo/font': '^1.9.6'
   '@hanzo/gui': '8.3.5'
+  '@hanzo/i18n': '0.6.1'
   '@hanzo/iam': '0.21.17'
-  '@hanzo/ui': '8.29.3'
+  '@hanzo/ui': 'https://github.com/hanzoai/ui/releases/download/v8.30.2/hanzo-ui-8.30.2.tgz'
   '@playwright/test': '^1.62.1'
-  '@types/jest': '^30.0.0'
   '@types/node': '26.4.0'
   '@types/react': '19.2.18'
-  'jest': '^30.5.0'
+  '@types/react-dom': '19.2.7'
+  'esbuild': '^0.28.2'
   'lucide-react': '^1.33.0'
-  'next': '16.3.3'
   'react': '19.2.8'
   'react-dom': '19.2.8'
   'react-native': '^0.87.1'
   'react-native-web': '^0.21.2'
   'typescript': '7.0.2'
 overrides:
+  '@hanzo/design': 'https://github.com/hanzoai/design/releases/download/v0.5.41/hanzo-design-0.5.41.tgz'
   '@noble/hashes': '1.8.0'
   'zod': '^4.5.2'
 # What may run its own install script. Both are jest's, and both only fetch a
 # native binary that pnpm already installs as a platform package.
 allowBuilds:
   '@parcel/watcher': false
+  esbuild: true
   unrs-resolver: false

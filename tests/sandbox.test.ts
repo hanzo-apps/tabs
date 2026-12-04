@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { describe, it } from 'node:test';
+import { expect } from '@playwright/test';
 
-import { API, Refusal, createSandbox, frameUrl, grant, machineName, unfunded } from '@/lib/api';
+import { API, Refusal, createSandbox, frameUrl, grant, machineName, unfunded } from '../lib/api.ts';
 
 /**
  * A sandbox joins the workspace as a machine whose URLs are MINTED, not
@@ -149,6 +151,14 @@ describe('the workspace mints once per pane', () => {
     // forever about a terminal nobody is going to bring.
     expect(src).toMatch(/\.catch\(\(\) => setWaited\(/);
   });
+
+  it('sets Zen Mono from @hanzo/font as the first terminal typeface and never Geist Mono', () => {
+    const panes = readFileSync(join(process.cwd(), 'lib/panes.ts'), 'utf8');
+    expect(panes).toContain("export const TERM_FONT =\n  \"'Zen Mono', ui-monospace");
+    expect(panes).not.toContain('Geist Mono');
+    expect(src).toContain('fontFamily: TERM_FONT');
+    expect(src).not.toContain('Geist Mono');
+  });
 });
 
 describe('a sandbox is named by its project', () => {
@@ -207,6 +217,17 @@ describe('a new cloud machine', () => {
     await createSandbox('t', 'browser');
     const post = calls.find((c) => c.init?.method === 'POST')!;
     expect(JSON.parse(String(post.init!.body))).toEqual({ class: 'browser', project: 'web-1' });
+  });
+
+  it('passes a custom container image when configured for a desktop', async () => {
+    answer([], { id: 'b1', status: 'running', project: 'desk-1' });
+    await createSandbox('t', 'desktop', API, 'ghcr.io/hanzoai/sandbox-desktop:latest');
+    const post = calls.find((c) => c.init?.method === 'POST')!;
+    expect(JSON.parse(String(post.init!.body))).toEqual({
+      class: 'desktop',
+      project: 'desk-1',
+      image: 'ghcr.io/hanzoai/sandbox-desktop:latest',
+    });
   });
 
   it('counts past the boxes already live, so pressing twice makes two', async () => {

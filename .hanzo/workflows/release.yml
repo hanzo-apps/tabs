@@ -25,7 +25,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -48,7 +48,7 @@ jobs:
             [ -s "out/$f" ] || { echo "::error::missing or empty: out/$f"; exit 1; }
           done
           # The component sheet is what makes the page drawn rather than bare.
-          grep -rlq -- '--hanzo-ui-styles' out/_next/static/css \
+          grep -rlq -- '--hanzo-ui-styles' out/assets \
             || { echo "::error::@hanzo/ui/styles.css is not in the export"; exit 1; }
 
       - name: Publish to the Sites plane

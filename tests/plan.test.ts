@@ -1,5 +1,7 @@
-import { over, streams } from '../lib/plan';
-import type { Binding } from '../lib/panes';
+import { describe, it } from 'node:test';
+import { expect } from '@playwright/test';
+import { over, streams } from '../lib/plan.ts';
+import type { Binding } from '../lib/panes.ts';
 
 const shell = (machine: string, name = 'shell-1'): Binding => ({ kind: 'shell', shell: { machine, name } });
 const bind: Record<string, Binding> = {
@@ -33,17 +35,20 @@ describe('the panes past the plan', () => {
 });
 
 describe('the plan as the cloud answers it', () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
   const answer = (body: unknown, ok = true) => {
-    global.fetch = jest.fn().mockResolvedValue({ ok, json: async () => body }) as unknown as typeof fetch;
+    calls.length = 0;
+    global.fetch = (async (u: string, init?: RequestInit) => {
+      calls.push({ url: String(u), init });
+      return { ok, json: async () => body };
+    }) as unknown as typeof fetch;
   };
 
   it('reads the integer `tabs`', async () => {
     answer({ tier: 'dev', apps: {}, tabs: 2 });
     await expect(streams('t')).resolves.toBe(2);
-    expect(global.fetch).toHaveBeenCalledWith(
-      'https://api.hanzo.ai/v1/entitlements',
-      expect.objectContaining({ headers: { Authorization: 'Bearer t' } }),
-    );
+    expect(calls[0]!.url).toBe('https://api.hanzo.ai/v1/entitlements');
+    expect(calls[0]!.init).toMatchObject({ headers: { Authorization: 'Bearer t' } });
     answer({ tabs: 0 });
     await expect(streams('t')).resolves.toBe(0);
     answer({ tabs: -1 });

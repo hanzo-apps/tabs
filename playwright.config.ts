@@ -23,7 +23,7 @@ export default defineConfig({
   // Serves out/ the way the bucket does. The build has to have run: the guard
   // checks what ships, not what a dev server renders.
   webServer: {
-    command: `PORT=${PORT} node e2e/serve.mjs`,
+    command: `hanzo up --serve --no-build -p ${PORT}`,
     url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

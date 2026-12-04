@@ -56,8 +56,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Bot,
+  Check,
   Cloud,
   Columns2,
+  Copy,
   Globe,
   Loader2,
   Minus,
@@ -65,6 +67,7 @@ import {
   Plus,
   RotateCw,
   Rows2,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { Button, Input, Paragraph, SizableText, XStack, YStack } from '@hanzo/ui';
@@ -98,6 +101,7 @@ import { unfunded } from '../lib/api';
 import {
   DEADLINE,
   DOT,
+  TERM_FONT,
   type Binding,
   isReady,
   proves,
@@ -120,6 +124,23 @@ type StackProps = React.ComponentProps<typeof YStack>;
 type ButtonProps = React.ComponentProps<typeof Button>;
 
 const STORE_KEY = 'hanzo.tabs.layout.v1';
+const DESKTOP_IMAGE_KEY = 'hanzo.tabs.desktop_image.v1';
+
+export const DESKTOP_IMAGE_PRESETS = [
+  { label: 'Default Desktop (Dock: Terminal, Chrome, Docs)', value: '' },
+  { label: 'Hanzo Sandbox Desktop (ghcr.io/hanzoai/sandbox:desktop)', value: 'ghcr.io/hanzoai/sandbox:desktop' },
+  { label: 'Hanzo Operative Workstation (ghcr.io/hanzoai/operative:latest)', value: 'ghcr.io/hanzoai/operative:latest' },
+  { label: 'Lux Desktop (ghcr.io/luxfi/desktop:latest)', value: 'ghcr.io/luxfi/desktop:latest' },
+] as const;
+
+function loadDesktopImage(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(DESKTOP_IMAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 interface Saved {
   tree: Tile | null;
@@ -327,7 +348,7 @@ export function Workspace({
    *  about. The caller owns the token; the workspace only ever holds the URL. */
   mint?: (host: TerminalHost, what: Binding) => Promise<string>;
   /** Start a cloud machine of one class, and answer the name it goes by here. */
-  onLaunch?: (kind: 'dev' | 'desktop' | 'browser') => Promise<string>;
+  onLaunch?: (kind: 'dev' | 'desktop' | 'browser', opts?: { image?: string }) => Promise<string>;
   /** Have the AI work a cloud machine (cloud's sandbox agent). Absent, no pane offers it. */
   agent?: (
     host: TerminalHost,
@@ -357,6 +378,21 @@ export function Workspace({
   const [bind, setBind] = useState<Record<string, Binding>>({});
   const seq = useRef(0);
   const [ready, setReady] = useState(false);
+  const [desktopImage, setDesktopImageState] = useState<string>(loadDesktopImage);
+  const [selectedMachine, setSelectedMachine] = useState<string>('');
+  const [showImageConfig, setShowImageConfig] = useState<boolean>(false);
+
+  const setDesktopImage = useCallback((img: string) => {
+    setDesktopImageState(img);
+    if (typeof window !== 'undefined') {
+      try {
+        if (img.trim()) window.localStorage.setItem(DESKTOP_IMAGE_KEY, img.trim());
+        else window.localStorage.removeItem(DESKTOP_IMAGE_KEY);
+      } catch {
+        /* ignore storage errors */
+      }
+    }
+  }, []);
 
   // Restore, or open the first machine's default shell. A saved pane whose machine
   // is gone is KEPT and marked — tmux is still holding that session, and a layout
@@ -394,6 +430,7 @@ export function Workspace({
       } else {
         window.localStorage.removeItem(STORE_KEY);
       }
+      window.dispatchEvent(new CustomEvent('hanzo:tabs-state', { detail: { bind } }));
     } catch {
       /* private mode or quota — a layout that cannot be saved still works today */
     }
@@ -455,14 +492,23 @@ export function Workspace({
    *  look at: a machine that arrives with nothing framed on it is a row in a
    *  list, and you would have to go and ask for the thing you already asked for. */
   const launch = useCallback(
-    (kind: 'dev' | 'desktop' | 'browser') => {
+    (kind: 'dev' | 'desktop' | 'browser', opts?: { image?: string; intoPaneId?: string }) => {
       if (!onLaunch) return;
       const want = kind === 'dev' ? 'shell' : 'screen';
       // The pane opens on the CLICK, not on the answer. Provisioning is the
       // long part, so waiting for it before drawing anything is a workspace
       // that sits unchanged for the whole minute you are waiting.
-      const id = open({ kind: 'starting', want }, focus ? 'row' : null, focus);
-      onLaunch(kind)
+      let id: string;
+      if (opts?.intoPaneId && bind[opts.intoPaneId]) {
+        id = opts.intoPaneId;
+        setBind((b) => ({ ...b, [id]: { kind: 'starting', want } }));
+        setFocus(id);
+      } else {
+        id = open({ kind: 'starting', want }, focus ? 'row' : null, focus);
+      }
+      const chosenImage = (opts?.image ?? (kind === 'desktop' ? desktopImage : '')).trim();
+      const promise = chosenImage ? onLaunch(kind, { image: chosenImage }) : onLaunch(kind);
+      promise
         .then((machine) => settle(id, want === 'screen' ? screenOn(machine) : shellOn(machine)))
         .catch((e) =>
           settle(id, {
@@ -472,7 +518,7 @@ export function Workspace({
           }),
         );
     },
-    [onLaunch, open, settle, focus, shellOn, screenOn],
+    [onLaunch, open, settle, focus, shellOn, screenOn, bind, desktopImage],
   );
 
   const doClose = useCallback((id: string) => {
@@ -587,11 +633,23 @@ export function Workspace({
       for (const [id, el] of Object.entries(frames.current)) {
         if (el && e.source === el.contentWindow) {
           setAlive((a) => (a[id] ? a : { ...a, [id]: true }));
-          el.contentWindow?.postMessage({
-            source: 'hanzo-term',
-            fontSize: size,
-            fontFamily: "'Geist Mono', 'Zen Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-          }, '*');
+          el.contentWindow?.postMessage(
+            {
+              source: 'hanzo-term',
+              fontSize: size,
+              fontFamily: TERM_FONT,
+            },
+            '*',
+          );
+          el.contentWindow?.postMessage(
+            {
+              v: 1,
+              t: 'size',
+              px: size,
+              fontFamily: TERM_FONT,
+            },
+            '*',
+          );
           return;
         }
       }
@@ -611,11 +669,23 @@ export function Workspace({
     window.localStorage.setItem(SIZE_KEY, String(size));
     for (const [id, el] of Object.entries(frames.current)) {
       if (alive[id]) {
-        el?.contentWindow?.postMessage({
-          source: 'hanzo-term',
-          fontSize: size,
-          fontFamily: "'Geist Mono', 'Zen Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-        }, '*');
+        el?.contentWindow?.postMessage(
+          {
+            source: 'hanzo-term',
+            fontSize: size,
+            fontFamily: TERM_FONT,
+          },
+          '*',
+        );
+        el?.contentWindow?.postMessage(
+          {
+            v: 1,
+            t: 'size',
+            px: size,
+            fontFamily: TERM_FONT,
+          },
+          '*',
+        );
       }
     }
   }, [size, alive]);
@@ -743,6 +813,73 @@ export function Workspace({
     setWaited(drop);
   }, []);
 
+  /** Never make someone choose from a set of one, or when they picked a target machine in the dropdown. */
+  const openHere = useCallback(
+    (make: (m: string) => Binding, from: TerminalHost[], dir: Dir | null, target: string | null) => {
+      if (from.length === 1) {
+        open(make(from[0]!.machine), dir, target);
+      } else if (selectedMachine && selectedMachine !== '__ask__' && from.some((h) => h.machine === selectedMachine)) {
+        open(make(selectedMachine), dir, target);
+      } else {
+        setPicking({ make, from, dir, target });
+      }
+    },
+    [open, selectedMachine],
+  );
+
+  /** A shell goes on any live machine. */
+  const openShell = useCallback(
+    (dir: Dir | null, target: string | null) => openHere(shellOn, live, dir, target),
+    [openHere, shellOn, live],
+  );
+
+  /** A page needs no machine, so it needs no picker and no mint — the pane
+   *  opens empty and the address is the whole of what it wants. */
+  const openPage = useCallback(
+    (dir: Dir | null, target: string | null) => open({ kind: 'page', url: '' }, dir, target),
+    [open],
+  );
+
+  /** A screen goes only where there IS one. With a launcher, "New desktop" is a
+   *  new desktop every press: one that reused the first live one made a second
+   *  press look like nothing happened. Without one, the screens that exist are
+   *  all there is. */
+  const openScreen = useCallback(
+    (dir: Dir | null, target: string | null) =>
+      onLaunch ? launch('desktop') : openHere(screenOn, watchable, dir, target),
+    [onLaunch, launch, openHere, screenOn, watchable],
+  );
+
+  useEffect(() => {
+    const onTabsAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ kind?: string; id?: string; machine?: string }>).detail;
+      if (!detail?.kind) return;
+      if (detail.kind === 'focus' && detail.id) {
+        setFocus(detail.id);
+        return;
+      }
+      if (detail.kind === 'shell') {
+        if (detail.machine) open(shellOn(detail.machine), focus ? 'row' : null, focus);
+        else openShell(focus ? 'row' : null, focus);
+        return;
+      }
+      if (detail.kind === 'desktop') {
+        if (detail.machine) open(screenOn(detail.machine), focus ? 'row' : null, focus);
+        else openScreen(focus ? 'row' : null, focus);
+        return;
+      }
+      if (detail.kind === 'page') {
+        openPage(focus ? 'row' : null, focus);
+        return;
+      }
+      if (detail.kind === 'cloud') {
+        launch('dev');
+      }
+    };
+    window.addEventListener('hanzo:tabs-action', onTabsAction);
+    return () => window.removeEventListener('hanzo:tabs-action', onTabsAction);
+  }, [focus, launch, open, openPage, openScreen, openShell, screenOn, shellOn]);
+
   if (live.length === 0 && !tile) {
     return (
       <YStack
@@ -767,46 +904,92 @@ export function Workspace({
         {/* The header is not rendered in this branch, and someone with no machine
             at all is exactly who has nowhere else to get one. */}
         {onLaunch ? (
-          <XStack items="center" gap="$1.5">
+          <XStack items="center" gap="$1.5" flexWrap="wrap" justify="center">
             <Act run={() => launch('dev')} icon={<Cloud size={14} />} label="New cloud machine" />
             <Act run={() => launch('desktop')} icon={<Monitor size={14} />} label="New desktop" />
+            <Act
+              run={() => setShowImageConfig((v) => !v)}
+              icon={<SlidersHorizontal size={14} />}
+              label="Desktop image"
+            />
           </XStack>
+        ) : null}
+        {showImageConfig ? (
+          <DesktopImageConfig
+            value={desktopImage}
+            onChange={setDesktopImage}
+            onClose={() => setShowImageConfig(false)}
+          />
         ) : null}
       </YStack>
     );
   }
 
-  /** Never make someone choose from a set of one. */
-  const openHere = (make: (m: string) => Binding, from: TerminalHost[], dir: Dir | null, target: string | null) => {
-    if (from.length === 1) open(make(from[0]!.machine), dir, target);
-    else setPicking({ make, from, dir, target });
-  };
-
-  /** A shell goes on any live machine. */
-  const openShell = (dir: Dir | null, target: string | null) => openHere(shellOn, live, dir, target);
-
-  /** A page needs no machine, so it needs no picker and no mint — the pane
-   *  opens empty and the address is the whole of what it wants. */
-  const openPage = (dir: Dir | null, target: string | null) =>
-    open({ kind: 'page', url: '' }, dir, target);
-
-  /** A screen goes only where there IS one. With a launcher, "New desktop" is a
-   *  new desktop every press: one that reused the first live one made a second
-   *  press look like nothing happened. Without one, the screens that exist are
-   *  all there is. */
-  const openScreen = (dir: Dir | null, target: string | null) =>
-    onLaunch ? launch('desktop') : openHere(screenOn, watchable, dir, target);
-
   return (
     <YStack height="100%" width="100%" gap="$2.5" p="$3">
       {/* One row. Actions, not a status report. */}
-      <XStack shrink={0} items="center" gap="$2">
+      <XStack shrink={0} items="center" gap="$2" flexWrap="wrap">
         {start}
         <Act
           run={() => openShell(focus ? 'row' : null, focus)}
           icon={<Plus size={14} />}
           label="New shell"
         />
+        {live.length > 0 || onLaunch ? (
+          <select
+            aria-label="Target machine"
+            title="Select target machine or launch a new machine"
+            value={selectedMachine}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === '__new_cloud__') {
+                launch('dev');
+                return;
+              }
+              if (v === '__new_desktop__') {
+                launch('desktop');
+                return;
+              }
+              if (v === '__link__') {
+                setPicking({
+                  make: shellOn,
+                  from: live,
+                  dir: focus ? 'row' : null,
+                  target: focus,
+                });
+                return;
+              }
+              setSelectedMachine(v);
+              if (v && v !== '__ask__' && !tile) {
+                open(shellOn(v), null, null);
+              }
+            }}
+            style={{
+              height: 32,
+              padding: '0 26px 0 10px',
+              borderRadius: 6,
+              border: '1px solid var(--border, rgba(255,255,255,0.14))',
+              background: 'var(--card, #111318)',
+              color: 'var(--foreground, #f4f4f5)',
+              fontSize: 12,
+              cursor: 'pointer',
+              maxWidth: 210,
+            }}
+          >
+            <option value="">
+              {live.length > 1 ? 'Machine: Ask on open…' : live[0] ? `Machine: ${live[0].machine}` : 'Select machine…'}
+            </option>
+            {live.map((h) => (
+              <option key={h.machine} value={h.machine}>
+                {h.label ? `${h.machine} (${h.label})` : h.machine}
+              </option>
+            ))}
+            {live.length > 1 ? <option value="__ask__">Always ask where to run</option> : null}
+            {onLaunch ? <option value="__new_cloud__">+ New cloud machine</option> : null}
+            {onLaunch ? <option value="__new_desktop__">+ New desktop</option> : null}
+            <option value="__link__">Link a new machine (hanzo link)…</option>
+          </select>
+        ) : null}
         {/* One button starts a desktop. A second, only while one is live, opens a
             pane on it again: a desktop is a machine you keep, and a pane is one
             way to look at it. */}
@@ -816,6 +999,23 @@ export function Workspace({
             icon={<Monitor size={14} />}
             label={onLaunch ? 'New desktop' : 'Desktop'}
           />
+        ) : null}
+        {onLaunch ? (
+          <Button
+            variant="outline"
+            size="sm"
+            shrink={0}
+            onPress={() => setShowImageConfig((v) => !v)}
+            title={desktopImage ? `Desktop image: ${desktopImage}` : 'Configure desktop image'}
+            aria-label="Configure desktop image"
+          >
+            <SlidersHorizontal size={14} />
+            {paging ? null : (
+              <SizableText size="$1">
+                {desktopImage ? 'Custom image' : 'Image'}
+              </SizableText>
+            )}
+          </Button>
         ) : null}
         {onLaunch && watchable.length ? (
           <Act
@@ -906,6 +1106,15 @@ export function Workspace({
           {end}
         </XStack>
       </XStack>
+
+      {showImageConfig ? (
+        <DesktopImageConfig
+          value={desktopImage}
+          onChange={setDesktopImage}
+          onClose={() => setShowImageConfig(false)}
+          onLaunchDesktop={onLaunch ? () => launch('desktop') : undefined}
+        />
+      ) : null}
 
       {/* The phone's pager. One chip per PAGE, because pages are what you swipe. */}
       {paging && pages > 1 ? (
@@ -1136,6 +1345,12 @@ export function Workspace({
                             [id]: { kind: 'shell', shell: { machine: m, name: mintName(takenOn(m)) } },
                           }))
                         }
+                        onLaunchCloud={onLaunch ? () => launch('dev', { intoPaneId: id }) : undefined}
+                        onLaunchDesktop={
+                          onLaunch ? (img) => launch('desktop', { image: img, intoPaneId: id }) : undefined
+                        }
+                        desktopImage={desktopImage}
+                        onDesktopImageChange={setDesktopImage}
                         onCancel={() => doClose(id)}
                       />
                     </Cover>
@@ -1315,6 +1530,30 @@ export function Workspace({
           })}
         </YStack>
 
+        {!tile && !picking ? (
+          <YStack
+            position="absolute"
+            inset={0}
+            z={35}
+            items="center"
+            justify="center"
+            p="$4"
+            bg="rgb(0 0 0 / 0.85)"
+          >
+            <Picker
+              hosts={live}
+              onPick={(m) => {
+                setSelectedMachine(m);
+                open(shellOn(m), null, null);
+              }}
+              onLaunchCloud={onLaunch ? () => launch('dev') : undefined}
+              onLaunchDesktop={onLaunch ? (img) => launch('desktop', { image: img }) : undefined}
+              desktopImage={desktopImage}
+              onDesktopImageChange={setDesktopImage}
+            />
+          </YStack>
+        ) : null}
+
         {drag ? (
           <YStack
             position="absolute"
@@ -1340,6 +1579,24 @@ export function Workspace({
                 open(picking.make(m), picking.dir, picking.target);
                 setPicking(null);
               }}
+              onLaunchCloud={
+                onLaunch
+                  ? () => {
+                      setPicking(null);
+                      launch('dev');
+                    }
+                  : undefined
+              }
+              onLaunchDesktop={
+                onLaunch
+                  ? (img) => {
+                      setPicking(null);
+                      launch('desktop', { image: img });
+                    }
+                  : undefined
+              }
+              desktopImage={desktopImage}
+              onDesktopImageChange={setDesktopImage}
               onCancel={() => setPicking(null)}
             />
           </YStack>
@@ -1366,65 +1623,331 @@ function Act({ run, icon, label }: { run: () => void; icon: ReactNode; label: st
   );
 }
 
-/** Where should this shell run? Only ever shown when there is a real choice. */
+function DesktopImageConfig({
+  value,
+  onChange,
+  onClose,
+  onLaunchDesktop,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  onClose?: () => void;
+  onLaunchDesktop?: () => void;
+}) {
+  const isPreset = DESKTOP_IMAGE_PRESETS.some((p) => p.value === value);
+  return (
+    <XStack
+      shrink={0}
+      items="center"
+      gap="$2"
+      p="$2.5"
+      rounded="$3"
+      borderWidth={1}
+      borderColor="$borderColor"
+      bg="var(--card)"
+      flexWrap="wrap"
+    >
+      <Monitor size={14} color="var(--muted-foreground)" />
+      <SizableText size="$1" color="var(--muted-foreground)">
+        Desktop image:
+      </SizableText>
+      <select
+        aria-label="Desktop image preset"
+        value={isPreset ? value : '__custom__'}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v !== '__custom__') onChange(v);
+        }}
+        style={{
+          height: 30,
+          padding: '0 24px 0 8px',
+          borderRadius: 6,
+          border: '1px solid var(--border, rgba(255,255,255,0.14))',
+          background: 'var(--background, #090a0f)',
+          color: 'var(--foreground, #f4f4f5)',
+          fontSize: 12,
+        }}
+      >
+        {DESKTOP_IMAGE_PRESETS.map((p) => (
+          <option key={p.label} value={p.value}>
+            {p.label}
+          </option>
+        ))}
+        <option value="__custom__">Custom container image…</option>
+      </select>
+      <Input
+        value={value}
+        placeholder="ghcr.io/hanzoai/sandbox:desktop (clean boot + dock)"
+        aria-label="Custom desktop image"
+        spellCheck={false}
+        autoCapitalize="none"
+        autoCorrect="off"
+        onChangeText={(t: string) => onChange(t)}
+        flex={1}
+        minW={220}
+        height={30}
+        rounded={6}
+        fontSize={12}
+        px="$2"
+        borderColor="var(--border)"
+        bg="var(--background)"
+      />
+      {onLaunchDesktop ? (
+        <Button
+          variant="default"
+          size="sm"
+          onPress={() => {
+            onLaunchDesktop();
+            onClose?.();
+          }}
+        >
+          <Monitor size={14} />
+          <SizableText size="$1">Launch desktop</SizableText>
+        </Button>
+      ) : null}
+      {onClose ? (
+        <Button variant="ghost" size="sm" onPress={onClose}>
+          <X size={14} />
+        </Button>
+      ) : null}
+    </XStack>
+  );
+}
+
+/** Where should this shell run? Lets you select an existing machine via dropdown or list,
+ *  launch a new cloud machine or configurable desktop, or link a new machine via `hanzo link`. */
 function Picker({
   hosts,
   onPick,
+  onLaunchCloud,
+  onLaunchDesktop,
+  desktopImage = '',
+  onDesktopImageChange,
   onCancel,
 }: {
   hosts: TerminalHost[];
   onPick: (machine: string) => void;
-  onCancel: () => void;
+  onLaunchCloud?: () => void;
+  onLaunchDesktop?: (image?: string) => void;
+  desktopImage?: string;
+  onDesktopImageChange?: (image: string) => void;
+  onCancel?: () => void;
 }) {
+  const [chosen, setChosen] = useState<string>(hosts[0]?.machine ?? '');
+  const [copied, setCopied] = useState(false);
+  const [editingImage, setEditingImage] = useState(false);
+
+  const copyLinkCmd = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText('hanzo link').catch(() => {});
+    }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
   return (
     <YStack
       width="100%"
-      maxW={320}
-      p="$3"
+      maxW={380}
+      p="$3.5"
+      gap="$2.5"
       rounded="$4"
       borderWidth={1}
       borderColor="$borderColor"
       bg="var(--card)"
     >
-      <SizableText mb="$2" size="$1" color="var(--muted-foreground)">
+      <SizableText size="$2" fontWeight="600" color="$color">
         Where should this shell run?
       </SizableText>
-      <YStack render="ul" gap="$1">
-        {hosts.map((h) => (
-          <YStack key={h.machine} render="li">
-            <Button
-              variant="ghost"
-              width="100%"
-              minH={44}
-              justify="flex-start"
-              gap="$2"
-              px="$2"
-              onPress={() => onPick(h.machine)}
+
+      {hosts.length > 0 ? (
+        <YStack gap="$2">
+          <XStack gap="$1.5" items="center">
+            <select
+              aria-label="Select machine"
+              value={chosen || hosts[0]?.machine || ''}
+              onChange={(e) => {
+                const m = e.target.value;
+                setChosen(m);
+                if (m) onPick(m);
+              }}
+              style={{
+                flex: 1,
+                height: 36,
+                padding: '0 28px 0 10px',
+                borderRadius: 6,
+                border: '1px solid var(--border, rgba(255,255,255,0.14))',
+                background: 'var(--background, #090a0f)',
+                color: 'var(--foreground, #f4f4f5)',
+                fontSize: 13,
+                cursor: 'pointer',
+              }}
             >
-              <Dot status={h.status} />
-              <SizableText size="$2" numberOfLines={1} ellipsis>
-                {h.machine}
-              </SizableText>
-              {h.label ? (
-                <SizableText
-                  ml="auto"
-                  size="$1"
-                  numberOfLines={1}
-                  ellipsis
-                  color="var(--muted-foreground)"
-                >
-                  {h.label}
-                </SizableText>
-              ) : null}
+              {hosts.map((h) => (
+                <option key={h.machine} value={h.machine}>
+                  {h.label ? `${h.machine} · ${h.label}` : h.machine}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="default"
+              size="sm"
+              minH={36}
+              onPress={() => {
+                const target = chosen || hosts[0]?.machine;
+                if (target) onPick(target);
+              }}
+            >
+              <SizableText size="$1">Open</SizableText>
             </Button>
+          </XStack>
+
+          <YStack render="ul" gap="$1" maxH={176} style={{ overflowY: 'auto' }}>
+            {hosts.map((h) => (
+              <YStack key={h.machine} render="li">
+                <Button
+                  variant="ghost"
+                  width="100%"
+                  minH={40}
+                  justify="flex-start"
+                  gap="$2"
+                  px="$2"
+                  onPress={() => onPick(h.machine)}
+                >
+                  <Dot status={h.status} />
+                  <SizableText size="$2" numberOfLines={1} ellipsis>
+                    {h.machine}
+                  </SizableText>
+                  {h.label ? (
+                    <SizableText
+                      ml="auto"
+                      size="$1"
+                      numberOfLines={1}
+                      ellipsis
+                      color="var(--muted-foreground)"
+                    >
+                      {h.label}
+                    </SizableText>
+                  ) : null}
+                </Button>
+              </YStack>
+            ))}
           </YStack>
-        ))}
-      </YStack>
-      <Button variant="ghost" size="sm" width="100%" mt="$2" onPress={onCancel}>
+        </YStack>
+      ) : null}
+
+      {onLaunchCloud || onLaunchDesktop ? (
+        <YStack
+          gap="$2"
+          pt="$2"
+          borderTopWidth={hosts.length > 0 ? 1 : 0}
+          borderColor="$borderColor"
+        >
+          <SizableText size="$1" color="var(--muted-foreground)">
+            Or start a new machine
+          </SizableText>
+          <XStack gap="$1.5" flexWrap="wrap">
+            {onLaunchCloud ? (
+              <Button variant="outline" size="sm" flex={1} onPress={onLaunchCloud}>
+                <Cloud size={14} />
+                <SizableText size="$1">New cloud machine</SizableText>
+              </Button>
+            ) : null}
+            {onLaunchDesktop ? (
+              <Button
+                variant="outline"
+                size="sm"
+                flex={1}
+                onPress={() => onLaunchDesktop(desktopImage)}
+              >
+                <Monitor size={14} />
+                <SizableText size="$1">New desktop</SizableText>
+              </Button>
+            ) : null}
+            {onLaunchDesktop && onDesktopImageChange ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                px="$2"
+                title="Configure desktop image"
+                aria-label="Configure desktop image"
+                onPress={() => setEditingImage((v) => !v)}
+              >
+                <SlidersHorizontal size={14} />
+              </Button>
+            ) : null}
+          </XStack>
+          {editingImage && onDesktopImageChange ? (
+            <YStack gap="$1.5" pt="$1">
+              <SizableText size="$1" color="var(--muted-foreground)">
+                Desktop container image (boots clean to dock with Terminal, Chrome &amp; Docs):
+              </SizableText>
+              <Input
+                value={desktopImage}
+                placeholder="ghcr.io/hanzoai/sandbox:desktop"
+                aria-label="Desktop container image"
+                spellCheck={false}
+                autoCapitalize="none"
+                autoCorrect="off"
+                onChangeText={(t: string) => onDesktopImageChange(t)}
+                height={32}
+                rounded={6}
+                fontSize={12}
+                px="$2"
+                borderColor="var(--border)"
+                bg="var(--background)"
+              />
+            </YStack>
+          ) : null}
+        </YStack>
+      ) : null}
+
+      <YStack
+        gap="$1.5"
+        pt="$2"
+        borderTopWidth={1}
+        borderColor="$borderColor"
+      >
         <SizableText size="$1" color="var(--muted-foreground)">
-          Cancel
+          Link your own machine
         </SizableText>
-      </Button>
+        <XStack
+          items="center"
+          justify="space-between"
+          px="$2.5"
+          py="$1.5"
+          rounded="$3"
+          borderWidth={1}
+          borderColor="$borderColor"
+          bg="var(--background)"
+        >
+          <SizableText render="code" size="$1" fontFamily="$mono" color="$color">
+            hanzo link
+          </SizableText>
+          <Button
+            variant="ghost"
+            size="sm"
+            height={26}
+            px="$2"
+            onPress={copyLinkCmd}
+            title="Copy hanzo link command"
+            aria-label="Copy hanzo link command"
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            <SizableText size="$1" color="var(--muted-foreground)">
+              {copied ? 'Copied' : 'Copy'}
+            </SizableText>
+          </Button>
+        </XStack>
+      </YStack>
+
+      {onCancel ? (
+        <Button variant="ghost" size="sm" width="100%" mt="$1" onPress={onCancel}>
+          <SizableText size="$1" color="var(--muted-foreground)">
+            Cancel
+          </SizableText>
+        </Button>
+      ) : null}
     </YStack>
   );
 }

@@ -1,3 +1,5 @@
+import { describe, it } from 'node:test';
+import { expect } from '@playwright/test';
 import {
   DEADLINE,
   DEFAULT_SHELL,
@@ -13,7 +15,7 @@ import {
   safeName,
   shellUrl,
   web,
-} from '@/lib/panes';
+} from '../lib/panes.ts';
 
 /**
  * A pane's URL is the whole "new shell" mechanism, so the rules about it are the

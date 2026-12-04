@@ -35,6 +35,7 @@ export {
   DEADLINE,
   DOT,
   READY,
+  TERM_FONT,
   type Binding,
   type Shell,
   type TerminalHost,
